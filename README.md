@@ -1,6 +1,7 @@
 # TravelGenie
 
-A travel planning platform for discovering destinations, exploring curated packages, and organizing trips, budgets, and checklists in one place.
+A travel planning platform for discovering destinations, exploring curated packages, and organizing trips, budgets, and checklists in one place. 
+Whether you're planning a quick getaway or a longer vacation, TravelGenie helps keep your travel plans organized.Explore trip ideas, compare packages, and save places you'd like to visit.
 
 ## Features
 
@@ -34,3 +35,12 @@ npm run build — Build the client for production
 npm run preview — Preview the production build
 npm run test:assistant — Run assistant tests
 npm run test:auth — Run authentication tests
+
+
+Project Structure
+.
+├── src/              # React application
+├── server/           # Express server
+├── .env.example      # Example environment settings
+├── package.json      # Dependencies and commands
+└── vite.config.js    # Vite configuration
