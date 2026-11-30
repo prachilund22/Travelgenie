@@ -55,7 +55,7 @@ function getCategoryTotals(expenses, packageCost) {
 }
 
 export default function Budget() {
-  const { trips } = useTrips();
+  const { trips, error: tripsError } = useTrips();
   const bookings = trips.filter((trip) => trip.type === 'booking');
   const [selectedTripId, setSelectedTripId] = React.useState('');
   const [budgets, setBudgets] = React.useState({});
@@ -73,11 +73,15 @@ export default function Budget() {
   const [storageError, setStorageError] = React.useState('');
 
   React.useEffect(() => {
-    try {
-      setBudgets(getTripBudgets());
-    } catch (loadError) {
-      setStorageError(loadError.message);
-    }
+    let active = true;
+    getTripBudgets()
+      .then((savedBudgets) => {
+        if (active) setBudgets(savedBudgets);
+      })
+      .catch((loadError) => {
+        if (active) setStorageError(loadError.message);
+      });
+    return () => { active = false; };
   }, []);
 
   React.useEffect(() => {
@@ -139,10 +143,10 @@ export default function Budget() {
     setNotice('');
   }, [tripKey, budgetLimit]);
 
-  const persistBudgets = (nextBudgets, successMessage) => {
+  const persistBudgets = async (nextBudgets, successMessage) => {
     try {
-      saveTripBudgets(nextBudgets);
-      setBudgets(nextBudgets);
+      const savedBudgets = await saveTripBudgets(nextBudgets);
+      setBudgets(savedBudgets);
       setError('');
       setNotice(successMessage);
       return true;
@@ -152,20 +156,20 @@ export default function Budget() {
     }
   };
 
-  const handleBudgetSubmit = (event) => {
+  const handleBudgetSubmit = async (event) => {
     event.preventDefault();
     const nextLimit = Number(budgetDraft);
     if (!Number.isFinite(nextLimit) || nextLimit <= 0) {
       setError('Enter a budget greater than zero.');
       return;
     }
-    persistBudgets({
+    await persistBudgets({
       ...budgets,
       [tripKey]: { ...activeBudget, limit: nextLimit },
     }, 'Trip budget saved.');
   };
 
-  const handleExpenseSubmit = (event) => {
+  const handleExpenseSubmit = async (event) => {
     event.preventDefault();
     const amount = Number(expenseForm.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -189,7 +193,7 @@ export default function Budget() {
       ? expenses.map((item) => item.id === editingExpenseId ? { ...expense, createdAt: item.createdAt } : item)
       : [...expenses, expense];
 
-    const saved = persistBudgets({
+    const saved = await persistBudgets({
       ...budgets,
       [tripKey]: { ...activeBudget, expenses: nextExpenses },
     }, editingExpenseId ? 'Expense updated.' : 'Expense added.');
@@ -210,12 +214,13 @@ export default function Budget() {
     setNotice('');
   };
 
-  const deleteExpense = (expenseId) => {
+  const deleteExpense = async (expenseId) => {
     if (!window.confirm('Delete this expense? This cannot be undone.')) return;
-    persistBudgets({
+    const saved = await persistBudgets({
       ...budgets,
       [tripKey]: { ...activeBudget, expenses: expenses.filter((expense) => expense.id !== expenseId) },
     }, 'Expense deleted.');
+    if (!saved) return;
     if (editingExpenseId === expenseId) {
       setEditingExpenseId('');
       setExpenseForm({ amount: '', category: 'Food', date: getLocalDateValue(), note: '' });
@@ -259,6 +264,11 @@ export default function Budget() {
         {storageError && (
           <p role="alert" className="mb-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
             {storageError}
+          </p>
+        )}
+        {tripsError && (
+          <p role="alert" className="mb-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            {tripsError}
           </p>
         )}
         {error && (

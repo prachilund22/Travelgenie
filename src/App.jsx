@@ -17,7 +17,7 @@ import Checklist from './Checklist';
 import Wishlist from './Wishlist';
 import { useWishlist, WishlistHeartButton } from './wishlistStorage.jsx';
 import AccountProfileControl from './AccountProfileControl';
-import { updateCurrentAccountProfile, useCurrentAccount } from './authStorage';
+import { updateCurrentAccountProfile, useAuthState, useCurrentAccount } from './authStorage';
 import Profile from './Profile';
 import TravelAssistant from './TravelAssistant';
 import slide1 from './assets/sliding1.jpeg';
@@ -47,7 +47,20 @@ const destinations = [
 const ACCOUNT_PROMPT_SESSION_KEY = 'travelgenie-account-prompt-shown'
 
 function AccountOnlyRoute({ children }) {
-  const account = useCurrentAccount()
+  const { account, loading, error } = useAuthState()
+  if (loading) {
+    return <div role="status" className="min-h-screen bg-slate-50 p-8 text-center text-slate-600">Checking your account…</div>
+  }
+  if (error) {
+    return (
+      <div className="min-h-screen bg-slate-50 p-8 text-center">
+        <p role="alert" className="text-sm text-red-700">Could not check your account. {error}</p>
+        <button type="button" onClick={() => window.location.reload()} className="mt-4 rounded-full bg-sky-700 px-5 py-3 text-sm font-semibold text-white">
+          Try again
+        </button>
+      </div>
+    )
+  }
   return account ? children : <Navigate to="/" replace />
 }
 
@@ -72,10 +85,10 @@ function ProfileReminderBanner() {
 
   if (!showBirthday && !showReturnReminder) return null
 
-  const dismiss = (profileUpdate) => {
+  const dismiss = async (profileUpdate) => {
     setDismissError('')
     try {
-      updateCurrentAccountProfile(profileUpdate)
+      await updateCurrentAccountProfile(profileUpdate)
     } catch (error) {
       setDismissError(error.message)
     }
@@ -91,7 +104,7 @@ function ProfileReminderBanner() {
           </div>
           <button
             type="button"
-            onClick={() => dismiss({ birthdayGreetingSeenYear: year })}
+            onClick={() => { void dismiss({ birthdayGreetingSeenYear: year }) }}
             className="shrink-0 rounded-full px-3 py-1 text-sm font-semibold text-sky-800 transition hover:bg-white/80"
           >
             Dismiss
@@ -106,7 +119,7 @@ function ProfileReminderBanner() {
           </div>
           <button
             type="button"
-            onClick={() => dismiss({ returnReminderSeenLoginAt: account.loginAt })}
+            onClick={() => { void dismiss({ returnReminderSeenLoginAt: account.loginAt }) }}
             className="shrink-0 rounded-full px-3 py-1 text-sm font-semibold text-sky-800 transition hover:bg-white/80"
           >
             Dismiss
@@ -335,7 +348,7 @@ function App() {
   }, [message]);
 
   const { wishlist } = useWishlist();
-  const currentAccount = useCurrentAccount();
+  const { account: currentAccount, error: authError } = useAuthState();
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -414,6 +427,11 @@ function App() {
       </header>
 
       <main>
+        {authError && (
+          <div role="alert" className="mx-auto max-w-7xl px-6 pt-5 text-sm text-red-700 sm:px-8">
+            Could not check your account: {authError}. Refresh the page to try again.
+          </div>
+        )}
         <ProfileReminderBanner />
         <section id="home" className="relative min-h-screen overflow-hidden bg-slate-950">
           <AnimatePresence initial={false} mode="wait">

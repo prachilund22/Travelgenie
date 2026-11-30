@@ -1,7 +1,10 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
+import { apiRequest } from './api';
+import { useCurrentAccount } from './authStorage';
 
 export default function Checklist() {
+  const account = useCurrentAccount();
   const defaultItems = [
     'Passport',
     'Camera',
@@ -13,44 +16,63 @@ export default function Checklist() {
     'Toiletries',
   ];
 
-  const [items, setItems] = useState(() => {
-    try {
-      const raw = localStorage.getItem('packing-checklist');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        // if stored array is empty, seed defaults
-      }
-      return defaultItems.map((t, i) => ({ id: Date.now() + i, text: t, done: false }));
-    } catch {
-      return defaultItems.map((t, i) => ({ id: Date.now() + i, text: t, done: false }));
-    }
-  });
+  const [items, setItems] = useState(() => defaultItems.map((text, index) => ({ id: Date.now() + index, text, done: false })));
   const [value, setValue] = useState('');
+  const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(true);
   const inputRef = useRef(null);
 
   useEffect(() => {
-    localStorage.setItem('packing-checklist', JSON.stringify(items));
-  }, [items]);
+    let active = true;
+    setIsLoading(true);
+    apiRequest('/api/checklist')
+      .then(async ({ items: savedItems }) => {
+        if (!active) return;
+        if (savedItems.length) {
+          setItems(savedItems);
+          return;
+        }
+        const defaults = defaultItems.map((text, index) => ({ id: `${Date.now()}-${index}`, text, done: false }));
+        const saved = await apiRequest('/api/checklist', { method: 'PUT', body: { items: defaults } });
+        if (active) setItems(saved.items);
+      })
+      .catch((loadError) => {
+        if (active) setError(loadError.message);
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => { active = false; };
+  }, [account?.id]);
+
+  async function saveItems(nextItems) {
+    setError('');
+    try {
+      const saved = await apiRequest('/api/checklist', { method: 'PUT', body: { items: nextItems } });
+      setItems(saved.items);
+    } catch (saveError) {
+      setError(saveError.message);
+    }
+  }
 
   function addItem() {
     const text = value.trim();
     if (!text) return;
-    setItems((s) => [{ id: Date.now(), text, done: false }, ...s]);
+    void saveItems([{ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, text, done: false }, ...items]);
     setValue('');
     inputRef.current?.focus();
   }
 
   function toggleDone(id) {
-    setItems((s) => s.map((it) => it.id === id ? { ...it, done: !it.done } : it));
+    void saveItems(items.map((it) => it.id === id ? { ...it, done: !it.done } : it));
   }
 
   function removeItem(id) {
-    setItems((s) => s.filter((it) => it.id !== id));
+    void saveItems(items.filter((it) => it.id !== id));
   }
 
   function clearCompleted() {
-    setItems((s) => s.filter((it) => !it.done));
+    void saveItems(items.filter((it) => !it.done));
   }
 
   return (
@@ -65,6 +87,8 @@ export default function Checklist() {
             <h1 className="text-2xl font-bold">Packing Checklist</h1>
             <p className="mt-1 text-sm text-slate-600">Add items to your packing checklist</p>
           </div>
+          {error && <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+          {isLoading && <p role="status" className="mb-4 text-sm text-slate-600">Loading your checklist…</p>}
 
           <div className="mb-4 grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
             <input

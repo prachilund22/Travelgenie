@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useWishlist } from './wishlistStorage.jsx';
 
 export default function Wishlist() {
-  const { wishlist, toggleWishlistItem } = useWishlist();
+  const { wishlist, toggleWishlistItem, error, loading } = useWishlist();
 
   return (
     <div className="min-h-screen bg-slate-50 py-12 text-slate-950">
@@ -16,6 +16,8 @@ export default function Wishlist() {
           <h1 className="text-3xl font-bold">Wishlist</h1>
           <p className="mt-2 text-sm text-slate-600">Saved destinations and packages appear here.</p>
         </div>
+        {error && <p role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+        {loading && <p role="status" className="mb-6 text-sm text-slate-600">Loading your wishlist…</p>}
 
         {wishlist.length === 0 ? (
           <div className="rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-soft">

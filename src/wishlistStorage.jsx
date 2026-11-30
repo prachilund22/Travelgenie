@@ -1,28 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
+import { apiRequest } from './api';
 import { useCurrentAccount } from './authStorage';
 
-const STORAGE_KEY = 'travelgenie-wishlist';
+const WISHLIST_EVENT = 'wishlist:updated';
 
-function getStoredWishlist() {
-  if (typeof window === 'undefined') return [];
-
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveStoredWishlist(items) {
-  if (typeof window === 'undefined') return;
-
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-  window.dispatchEvent(new Event('wishlist:updated'));
+function publishWishlist(items) {
+  window.dispatchEvent(new CustomEvent(WISHLIST_EVENT, { detail: items }));
 }
 
 function getItemIdentity(item) {
@@ -31,31 +16,62 @@ function getItemIdentity(item) {
 }
 
 export function useWishlist() {
-  const [wishlist, setWishlist] = useState(() => getStoredWishlist());
+  const account = useCurrentAccount();
+  const [wishlist, setWishlist] = useState([]);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const syncWishlist = () => setWishlist(getStoredWishlist());
+    let active = true;
+    if (!account) {
+      setWishlist([]);
+      setError('');
+      setLoading(false);
+      return undefined;
+    }
 
-    window.addEventListener('wishlist:updated', syncWishlist);
-    window.addEventListener('storage', syncWishlist);
+    setLoading(true);
+    setError('');
+    apiRequest('/api/wishlist')
+      .then(({ items }) => {
+        if (active) setWishlist(items);
+      })
+      .catch((loadError) => {
+        if (active) setError(loadError.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    const syncWishlist = (event) => {
+      if (Array.isArray(event.detail)) setWishlist(event.detail);
+    };
+    window.addEventListener(WISHLIST_EVENT, syncWishlist);
 
     return () => {
-      window.removeEventListener('wishlist:updated', syncWishlist);
-      window.removeEventListener('storage', syncWishlist);
+      active = false;
+      window.removeEventListener(WISHLIST_EVENT, syncWishlist);
     };
-  }, []);
+  }, [account?.id]);
 
-  const toggleWishlistItem = (item) => {
-    setWishlist((current) => {
-      const itemKey = getItemIdentity(item);
-      const exists = current.some((currentItem) => getItemIdentity(currentItem) === itemKey);
-      const nextItems = exists
-        ? current.filter((currentItem) => getItemIdentity(currentItem) !== itemKey)
-        : [...current, item];
-
-      saveStoredWishlist(nextItems);
-      return nextItems;
-    });
+  const toggleWishlistItem = async (item) => {
+    if (!account) {
+      setError('Log in to save items to your wishlist.');
+      return;
+    }
+    const itemKey = getItemIdentity(item);
+    const exists = wishlist.some((currentItem) => getItemIdentity(currentItem) === itemKey);
+    const nextItems = exists
+      ? wishlist.filter((currentItem) => getItemIdentity(currentItem) !== itemKey)
+      : [...wishlist, item];
+    setError('');
+    try {
+      const saved = await apiRequest('/api/wishlist', { method: 'PUT', body: { items: nextItems } });
+      setWishlist(saved.items);
+      publishWishlist(saved.items);
+    } catch (saveError) {
+      setError(saveError.message);
+    }
   };
 
   const isWishlisted = (slug, type = 'item') => {
@@ -63,11 +79,11 @@ export function useWishlist() {
     return wishlist.some((item) => getItemIdentity(item) === itemKey);
   };
 
-  return { wishlist, toggleWishlistItem, isWishlisted };
+  return { wishlist, toggleWishlistItem, isWishlisted, error, loading };
 }
 
 export function WishlistHeartButton({ item, className = '' }) {
-  const { isWishlisted, toggleWishlistItem } = useWishlist();
+  const { isWishlisted, toggleWishlistItem, error } = useWishlist();
   const account = useCurrentAccount();
   const liked = Boolean(account && isWishlisted(item.slug, item.type));
   const [showAccountPrompt, setShowAccountPrompt] = useState(false);
@@ -76,7 +92,7 @@ export function WishlistHeartButton({ item, className = '' }) {
     <div className="absolute right-4 top-4 z-20">
       <button
         type="button"
-        onClick={(event) => {
+        onClick={async (event) => {
           event.preventDefault();
           event.stopPropagation();
           if (!account) {
@@ -84,7 +100,7 @@ export function WishlistHeartButton({ item, className = '' }) {
             return;
           }
           setShowAccountPrompt(false);
-          toggleWishlistItem(item);
+          await toggleWishlistItem(item);
         }}
         className={`inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-slate-950 shadow-md transition hover:bg-white ${className}`}
         aria-label={liked ? `Remove ${item.name} from wishlist` : `Add ${item.name} to wishlist`}
@@ -93,6 +109,7 @@ export function WishlistHeartButton({ item, className = '' }) {
       >
         <span className={`text-lg ${liked ? 'text-rose-500' : 'text-slate-950'}`}>{liked ? '♥' : '♡'}</span>
       </button>
+      {error && <span role="alert" className="mt-2 block max-w-48 rounded-lg bg-white px-2 py-1 text-xs text-red-700 shadow">{error}</span>}
       {!account && showAccountPrompt && createPortal(
         <div
           className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm sm:p-6"

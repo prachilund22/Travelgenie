@@ -1,15 +1,28 @@
 import 'dotenv/config'
 import express from 'express'
+import { GridFSBucket, MongoClient } from 'mongodb'
+import { createDataApi } from './dataApi.js'
 import { getGroundedWebsiteAnswer, getModelWebsiteReference } from './websiteAnswers.js'
 
 const app = express()
 app.use(express.json({ limit: '1mb' }))
 
 const PORT = Number(process.env.PORT || 4001)
+const MONGODB_URI = process.env.MONGODB_URI
 const GROQ_API_KEY = process.env.GROQ_API_KEY
 const GROQ_MODEL = String(process.env.GROQ_MODEL || '').trim() || 'llama-3.3-70b-versatile'
 const GROQ_REQUEST_TIMEOUT_MS = 18_000
 const GROQ_RETRY_DELAY_MS = 400
+
+if (!MONGODB_URI) {
+  throw new Error('MONGODB_URI is not configured. Add your Atlas connection string to the server .env file.')
+}
+
+const mongoClient = new MongoClient(MONGODB_URI)
+await mongoClient.connect()
+const db = mongoClient.db(process.env.MONGODB_DB_NAME || 'travelgenie')
+const photoBucket = new GridFSBucket(db, { bucketName: 'journalPhotos' })
+app.use('/api', await createDataApi({ db, photoBucket }))
 
 const travelAssistantInstructions = `You are Travelgenie's AI travel assistant. Answer both Travelgenie website questions and general travel questions. Treat general questions (packing, documents, practical preparation, safety, local customs, transport, health, and destination advice) as requests for useful travel advice, not as requests for a Travelgenie package. Do not introduce package prices, hotels, itineraries, inclusions, or booking information unless the user asks about a Travelgenie package or website feature. Give complete, specific, actionable advice tailored to the user's destination, dates, trip length, and activities when known. If an important detail is missing, state any assumptions or ask only for the detail needed; use conditional advice rather than inventing personal circumstances. Be candid about uncertainty and never present guesses as verified facts. You cannot check live or changing travel information; do not imply that you searched or verified current information. For time-sensitive or location-specific details, recommend checking the relevant official government, transport-provider, attraction, or public-health source. For documents, distinguish domestic from international travel when relevant, do not assume nationality or route, and point to official entry requirements.
 
@@ -220,6 +233,12 @@ app.post('/api/chat', async (req, res) => {
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error)
 
+  if (error.code === 'LIMIT_FILE_SIZE') {
+    return res.status(413).json({ error: 'Each journal photo must be 5 MB or smaller.' })
+  }
+  if (error.code === 'LIMIT_FILE_COUNT' || error.code === 'LIMIT_UNEXPECTED_FILE') {
+    return res.status(400).json({ error: 'You can upload up to 5 journal photos at a time.' })
+  }
   if (error.type === 'entity.too.large') {
     return res.status(413).json({
       error: 'This chat request is too large. Please start a new conversation and try again.',
@@ -227,7 +246,7 @@ app.use((error, req, res, next) => {
   }
 
   if (error instanceof SyntaxError && 'body' in error) {
-    return res.status(400).json({ error: 'The chat request was invalid. Please refresh the page and try again.' })
+    return res.status(400).json({ error: 'The request was invalid. Please refresh the page and try again.' })
   }
 
   console.error('Chat server request failed:', error.message)
@@ -235,7 +254,7 @@ app.use((error, req, res, next) => {
 })
 
 const server = app.listen(PORT, () => {
-  console.log(`Travel assistant server listening on http://localhost:${PORT}`)
+  console.log(`Travelgenie API and assistant server listening on http://localhost:${PORT}`)
 })
 
 server.on('error', (error) => {

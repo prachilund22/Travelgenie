@@ -31,7 +31,7 @@ function PreferenceToggle({ checked, onChange, title, description, disabled = fa
 export default function Profile() {
   const account = useCurrentAccount()
   const navigate = useNavigate()
-  const { trips } = useTrips()
+  const { trips, error: tripsError } = useTrips()
   const { wishlist } = useWishlist()
   const [name, setName] = useState(account?.name || '')
   const [dateOfBirth, setDateOfBirth] = useState(account?.dateOfBirth || '')
@@ -65,16 +65,27 @@ export default function Profile() {
 
   useEffect(() => {
     if (!account) return undefined
+    let active = true
     const syncRecentDestinations = () => {
-      try {
-        setRecentDestinations(getRecentlyViewedDestinations(account.id))
-        setSaveError('')
-      } catch (error) {
-        setSaveError(error.message)
-      }
+      getRecentlyViewedDestinations(account.id)
+        .then((items) => {
+          if (!active) return
+          setRecentDestinations(items)
+          setSaveError('')
+        })
+        .catch((error) => {
+          if (active) setSaveError(error.message)
+        })
     }
     syncRecentDestinations()
-    return subscribeToRecentDestinations(syncRecentDestinations)
+    const unsubscribe = subscribeToRecentDestinations((items) => {
+      if (Array.isArray(items)) setRecentDestinations(items)
+      else syncRecentDestinations()
+    })
+    return () => {
+      active = false
+      unsubscribe()
+    }
   }, [account?.id])
 
   useEffect(() => {
@@ -94,13 +105,13 @@ export default function Profile() {
     }
   }, [trips])
 
-  const handleSaveProfile = (event) => {
+  const handleSaveProfile = async (event) => {
     event.preventDefault()
     setIsSaving(true)
     setSaveMessage('')
     setSaveError('')
     try {
-      updateCurrentAccountProfile({ name, dateOfBirth, notifications, travelQuote })
+      await updateCurrentAccountProfile({ name, dateOfBirth, notifications, travelQuote })
       setSaveMessage('Your profile has been updated.')
       setIsEditing(false)
     } catch (error) {
@@ -120,9 +131,14 @@ export default function Profile() {
     setIsEditing(false)
   }
 
-  const handleLogout = () => {
-    logoutAccount()
-    navigate('/', { replace: true })
+  const handleLogout = async () => {
+    setSaveError('')
+    try {
+      await logoutAccount()
+      navigate('/', { replace: true })
+    } catch (error) {
+      setSaveError(error.message)
+    }
   }
 
   return (
@@ -217,6 +233,7 @@ export default function Profile() {
 
                 <section>
                   <h2 className="text-lg font-semibold text-slate-950">Your travel activity</h2>
+                  {tripsError && <p role="alert" className="mt-3 text-sm text-red-700">{tripsError}</p>}
                   <div className="mt-4 grid grid-cols-3 gap-3">
                     {[
                       { label: 'Bookings', value: trips.length },

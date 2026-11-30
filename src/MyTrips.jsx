@@ -33,10 +33,15 @@ function JournalPhoto({ photo, alt }) {
   const [src, setSrc] = React.useState('');
 
   React.useEffect(() => {
+    if (photo.fileId) {
+      setSrc(`/api/journal-photos/${encodeURIComponent(photo.fileId)}`);
+      return undefined;
+    }
+    if (!photo.blob) return undefined;
     const objectUrl = URL.createObjectURL(photo.blob);
     setSrc(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
-  }, [photo.blob]);
+  }, [photo.blob, photo.fileId]);
 
   if (!src) return <div className="aspect-square animate-pulse rounded-2xl bg-slate-100" />;
   return <img src={src} alt={alt} className="aspect-square w-full rounded-2xl object-cover" />;
@@ -175,7 +180,7 @@ function TripJournal({ trip }) {
     setError('');
     setNotice('');
     try {
-      await deleteTripJournalEntry(entry.id);
+      await deleteTripJournalEntry(entry.id, trip.id);
       setEntries((current) => current.filter((item) => item.id !== entry.id));
       if (editingId === entry.id) resetForm();
       setNotice('Journal entry deleted.');
@@ -381,7 +386,7 @@ function TripJournal({ trip }) {
 }
 
 export default function MyTrips() {
-  const { trips, deleteTrip } = useTrips();
+  const { trips, deleteTrip, loading: tripsLoading, error: tripsError } = useTrips();
   const bookings = trips.filter((trip) => trip.type === 'booking');
 
   const formatDate = (dateString) => {
@@ -399,6 +404,8 @@ export default function MyTrips() {
       </div>
 
       <main className="mx-auto max-w-7xl px-6 py-12 sm:px-8">
+        {tripsError && <p role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{tripsError}</p>}
+        {tripsLoading && <p role="status" className="mb-6 text-sm text-slate-600">Loading your trips…</p>}
         <section className="mb-12">
           <div className="mb-8 flex items-start justify-between gap-6">
             <div>
@@ -469,7 +476,7 @@ export default function MyTrips() {
                       <button
                         onClick={() => {
                           if (window.confirm('Remove this booking from your My Trips list? This will not cancel the booking.')) {
-                            deleteTrip(trip.id);
+                            void deleteTrip(trip.id);
                           }
                         }}
                         className="rounded-full bg-red-50 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-100 transition"

@@ -115,6 +115,8 @@ export default function BookNow() {
   const [terms, setTerms] = useState(false);
   const [bookingConfirmed, setBookingConfirmed] = useState(false);
   const [bookingId, setBookingId] = useState('');
+  const [isSavingBooking, setIsSavingBooking] = useState(false);
+  const [bookingError, setBookingError] = useState('');
 
   const getTodayDateValue = () => {
     const now = new Date();
@@ -430,7 +432,7 @@ export default function BookNow() {
     }
   };
 
-  const handleBooking = () => {
+  const handleBooking = async () => {
     if (!terms) {
       alert('Please accept terms and conditions');
       return;
@@ -442,21 +444,29 @@ export default function BookNow() {
       return;
     }
 
+    setBookingError('');
+    setIsSavingBooking(true);
     const generatedBookingId = `TG${Math.floor(Math.random() * 900000000 + 100000000)}`;
-    addTrip({
-      type: 'booking',
-      bookingId: generatedBookingId,
-      tripName: pkg.name,
-      destination: pkg.name,
-      startDate: bookingDetails.checkIn,
-      endDate: bookingDetails.checkOut,
-      travelers: maxTravelerCount,
-      duration: pkg.duration,
-      totalAmount: Math.round(totalPrice * 1.1),
-    });
-    setBookingId(generatedBookingId);
-    setBookingConfirmed(true);
-    playBookingSuccessSound();
+    try {
+      await addTrip({
+        type: 'booking',
+        bookingId: generatedBookingId,
+        tripName: pkg.name,
+        destination: pkg.name,
+        startDate: bookingDetails.checkIn,
+        endDate: bookingDetails.checkOut,
+        travelers: maxTravelerCount,
+        duration: pkg.duration,
+        totalAmount: Math.round(totalPrice * 1.1),
+      });
+      setBookingId(generatedBookingId);
+      setBookingConfirmed(true);
+      playBookingSuccessSound();
+    } catch (error) {
+      setBookingError(`Could not save your booking. ${error.message}`);
+    } finally {
+      setIsSavingBooking(false);
+    }
   };
 
   const handleDownloadVoucher = async () => {
@@ -1091,6 +1101,7 @@ export default function BookNow() {
                   <h2 className="text-2xl font-semibold text-slate-950">Review & Confirm</h2>
                   <p className="mt-2 text-sm text-slate-500">Please review your booking details before confirming</p>
                 </div>
+                {bookingError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{bookingError}</p>}
 
                 <div className="space-y-4">
                   <div className="rounded-[20px] border border-slate-200 bg-slate-50 p-6">
@@ -1250,10 +1261,10 @@ export default function BookNow() {
           {currentStep === steps.length ? (
             <button
               onClick={handleBooking}
-              disabled={!terms}
+              disabled={!terms || isSavingBooking}
               className="rounded-full bg-gradient-to-r from-sky-600 to-blue-600 px-8 py-4 font-semibold text-white shadow-lg transition hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed hover:from-sky-700 hover:to-blue-700"
             >
-              Confirm Booking
+              {isSavingBooking ? 'Saving Booking…' : 'Confirm Booking'}
             </button>
           ) : (
             <button

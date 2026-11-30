@@ -1,51 +1,25 @@
-const RECENT_DESTINATIONS_KEY = 'travelgenie-recent-destinations'
+import { apiRequest } from './api'
+
 const RECENT_DESTINATIONS_EVENT = 'travelgenie:recent-destinations-updated'
-const MAX_RECENT_DESTINATIONS = 3
 
-function readRecentDestinations() {
-  const raw = window.localStorage.getItem(RECENT_DESTINATIONS_KEY)
-  if (!raw) return {}
-  const parsed = JSON.parse(raw)
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('Saved recently viewed destinations are invalid.')
-  }
-  return parsed
-}
-
-export function getRecentlyViewedDestinations(accountId) {
+export async function getRecentlyViewedDestinations(accountId) {
   if (!accountId) return []
-  try {
-    const allRecent = readRecentDestinations()
-    return Array.isArray(allRecent[accountId]) ? allRecent[accountId].slice(0, MAX_RECENT_DESTINATIONS) : []
-  } catch (error) {
-    throw new Error(`Could not load recently viewed destinations. ${error.message}`)
-  }
+  const { items } = await apiRequest('/api/recent-destinations')
+  return items
 }
 
-export function recordRecentlyViewedDestination(accountId, destination) {
-  if (!accountId || !destination?.slug || !destination?.name) return
-  try {
-    const allRecent = readRecentDestinations()
-    const previous = Array.isArray(allRecent[accountId]) ? allRecent[accountId] : []
-    const updated = [
-      { slug: destination.slug, name: destination.name, viewedAt: new Date().toISOString() },
-      ...previous.filter((item) => item.slug !== destination.slug),
-    ].slice(0, MAX_RECENT_DESTINATIONS)
-    window.localStorage.setItem(RECENT_DESTINATIONS_KEY, JSON.stringify({
-      ...allRecent,
-      [accountId]: updated,
-    }))
-    window.dispatchEvent(new Event(RECENT_DESTINATIONS_EVENT))
-  } catch (error) {
-    throw new Error(`Could not save this destination to your profile. ${error.message}`)
-  }
+export async function recordRecentlyViewedDestination(accountId, destination) {
+  if (!accountId || !destination?.slug || !destination?.name) return []
+  const { items } = await apiRequest('/api/recent-destinations', {
+    method: 'POST',
+    body: { slug: destination.slug, name: destination.name },
+  })
+  window.dispatchEvent(new CustomEvent(RECENT_DESTINATIONS_EVENT, { detail: items }))
+  return items
 }
 
 export function subscribeToRecentDestinations(callback) {
-  window.addEventListener(RECENT_DESTINATIONS_EVENT, callback)
-  window.addEventListener('storage', callback)
-  return () => {
-    window.removeEventListener(RECENT_DESTINATIONS_EVENT, callback)
-    window.removeEventListener('storage', callback)
-  }
+  const syncRecentDestinations = (event) => callback(event.detail)
+  window.addEventListener(RECENT_DESTINATIONS_EVENT, syncRecentDestinations)
+  return () => window.removeEventListener(RECENT_DESTINATIONS_EVENT, syncRecentDestinations)
 }

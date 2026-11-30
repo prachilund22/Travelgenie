@@ -468,11 +468,8 @@ export default function DestinationDetail() {
 
   useEffect(() => {
     if (!account || !destination) return
-    try {
-      recordRecentlyViewedDestination(account.id, { slug, name: destination.name })
-    } catch (error) {
-      console.error(error.message)
-    }
+    recordRecentlyViewedDestination(account.id, { slug, name: destination.name })
+      .catch((error) => console.error('Could not save this recently viewed destination:', error.message))
   }, [account?.id, destination, slug])
 
   if (!destination) {
